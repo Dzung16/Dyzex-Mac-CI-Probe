@@ -1,0 +1,26 @@
+version: 'mac-probe-{build}'
+image: macos-sequoia
+build: off
+test_script:
+  - sh: |
+      set -euo pipefail
+      sw_vers
+      uname -m
+      xcodebuild -version
+      xcrun swiftc --version
+      xcrun --sdk iphoneos --show-sdk-version
+      sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+      printf 'import UIKit\nlet _ = UIDevice.self\n' > /tmp/dyzex-probe.swift
+      xcrun --sdk iphoneos swiftc -sdk "$sdk" -target arm64-apple-ios16.0 -typecheck /tmp/dyzex-probe.swift
+      xcrun simctl list devices available
+      if ! xcrun --sdk iphoneos metal --version; then
+        if ! xcodebuild -downloadComponent MetalToolchain; then
+          echo 'PROBE_METAL_DOWNLOAD_FAILED'
+          exit 1
+        fi
+      fi
+      printf '#include <metal_stdlib>\nvertex float4 probe(uint i [[vertex_id]]) { return float4(float(i)); }\n' > /tmp/dyzex-probe.metal
+      xcrun --sdk iphoneos metal -c /tmp/dyzex-probe.metal -o /tmp/dyzex-probe.air
+      xcrun --sdk iphoneos metallib /tmp/dyzex-probe.air -o /tmp/dyzex-probe.metallib
+      test -s /tmp/dyzex-probe.metallib
+      echo 'PROBE_IPHONEOS_ARM64_AND_METAL=PASS'

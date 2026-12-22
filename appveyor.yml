@@ -6,21 +6,26 @@ test_script:
       set -euo pipefail
       sw_vers
       uname -m
+      # Find the installed older Xcode by its actual version.
+      selected=""
+      for app in /Applications/Xcode*.app; do
+        [ -d "$app/Contents/Developer" ] || continue
+        v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)"
+        echo "$app -> $v"
+        if [ "$v" = "16.4" ]; then selected="$app/Contents/Developer"; fi
+      done
+      test -n "$selected"
+      export DEVELOPER_DIR="$selected"
       xcodebuild -version
       xcrun swiftc --version
-      xcrun --sdk iphoneos --show-sdk-version
       sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+      xcrun --sdk iphoneos --show-sdk-version
       printf 'import UIKit\nlet _ = UIDevice.self\n' > /tmp/dyzex-probe.swift
       xcrun --sdk iphoneos swiftc -sdk "$sdk" -target arm64-apple-ios16.0 -typecheck /tmp/dyzex-probe.swift
       xcrun simctl list devices available
-      if ! xcrun --sdk iphoneos metal --version; then
-        if ! xcodebuild -downloadComponent MetalToolchain; then
-          echo 'PROBE_METAL_DOWNLOAD_FAILED'
-          exit 1
-        fi
-      fi
+      xcrun --sdk iphoneos metal --version
       printf '#include <metal_stdlib>\nvertex float4 probe(uint i [[vertex_id]]) { return float4(float(i)); }\n' > /tmp/dyzex-probe.metal
       xcrun --sdk iphoneos metal -c /tmp/dyzex-probe.metal -o /tmp/dyzex-probe.air
       xcrun --sdk iphoneos metallib /tmp/dyzex-probe.air -o /tmp/dyzex-probe.metallib
       test -s /tmp/dyzex-probe.metallib
-      echo 'PROBE_IPHONEOS_ARM64_AND_METAL=PASS'
+      echo 'PROBE_XCODE16_IPHONEOS_ARM64_AND_METAL=PASS'
